@@ -1,4 +1,5 @@
 ﻿using System.Drawing.Drawing2D;
+using static TrayTransfer.WinForms.DrawingPaths;
 namespace TrayTransfer.WinForms;
 public sealed class TrayView : Control
 {
@@ -6,13 +7,12 @@ public sealed class TrayView : Control
     public int Columns { get; set; } = 6;
     public HashSet<int> Occupied { get; } = [];
     public int Active { get; set; } = -1;
-    public TrayView() { DoubleBuffered=true; Dock=DockStyle.Fill; MinimumSize=new Size(180,180); }
-    static GraphicsPath Rounded(RectangleF box,float radius)
+    public TrayView()
     {
-        var path=new GraphicsPath(); float d=Math.Min(radius*2,Math.Min(box.Width,box.Height));
-        path.AddArc(box.X,box.Y,d,d,180,90); path.AddArc(box.Right-d,box.Y,d,d,270,90);
-        path.AddArc(box.Right-d,box.Bottom-d,d,d,0,90); path.AddArc(box.X,box.Bottom-d,d,d,90,90);
-        path.CloseFigure(); return path;
+        DoubleBuffered=true;
+        ResizeRedraw=true;
+        Dock=DockStyle.Fill;
+        MinimumSize=new Size(180,180);
     }
     protected override void OnPaint(PaintEventArgs e)
     {

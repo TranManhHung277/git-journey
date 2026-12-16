@@ -15,7 +15,11 @@ public sealed class MainForm : Form
     readonly Label status=new(){Dock=DockStyle.Top,Height=48,TextAlign=ContentAlignment.MiddleLeft};
     readonly Label modelLabel=new(){AutoSize=true};
     readonly Label positions=new(){AutoSize=true};
-    readonly TextBox terminal=new(){Multiline=true,ReadOnly=true,Dock=DockStyle.Fill,ScrollBars=ScrollBars.Vertical};
+    readonly RichTextBox terminal=new() {
+        ReadOnly=true, Dock=DockStyle.Fill, BorderStyle=BorderStyle.None,
+        ScrollBars=RichTextBoxScrollBars.Vertical, DetectUrls=false,
+        BackColor=Color.FromArgb(30,33,34), ForeColor=Color.WhiteSmoke, AccessibleName="Event log"
+    };
     readonly TextBox alarms=new(){Multiline=true,ReadOnly=true,Dock=DockStyle.Fill,ScrollBars=ScrollBars.Vertical};
     readonly TrayView trayA=new(),trayB=new();
     readonly ListBox models=new(){Width=330,Height=300};
@@ -32,7 +36,6 @@ public sealed class MainForm : Form
         Text="TRAY TRANSFER • SIMULATION"; Size=new Size(1450,900); MinimumSize=new Size(1100,720);
         BackColor=Color.FromArgb(31,31,31); ForeColor=Color.WhiteSmoke; Font=new Font("Segoe UI",10);
         status.BackColor=Color.FromArgb(39,39,39); status.ForeColor=Color.FromArgb(103,205,239); status.Font=new Font("Segoe UI",10,FontStyle.Bold);
-        terminal.BackColor=alarms.BackColor=Color.FromArgb(23,23,23); terminal.ForeColor=alarms.ForeColor=Color.Gainsboro; terminal.BorderStyle=alarms.BorderStyle=BorderStyle.FixedSingle;
         Controls.Add(pageHost); Controls.Add(navigation); Controls.Add(status);
         BuildMain(); BuildManual(); BuildSettings(); BuildModels(); BuildLogs(); StyleControls(this); Apply(recipe);
         refresh.Tick+=(_,_)=> { status.Text=$"   SIMULATION   |   {machine.State}   |   Model: {recipe.Name}   |   {DateTime.Now:HH:mm:ss}";
@@ -102,7 +105,36 @@ public sealed class MainForm : Form
     }
     async Task Guard(Func<Task> action)
     { try { await action(); } catch(Exception ex) { logger.Write("UI/COMMAND ERROR",ex); Note("LỖI: "+ex.Message); alarms.AppendText($"{DateTime.Now:O} {ex}\r\n"); MessageBox.Show(this,ex.Message,"Lỗi",MessageBoxButtons.OK,MessageBoxIcon.Error); } }
-    void Note(string message) { if(terminal.TextLength>60000) terminal.Text=terminal.Text[^30000..]; terminal.AppendText($"{DateTime.Now:HH:mm:ss.fff}  {message}\r\n"); }
+    void Note(string message)
+    {
+        if(terminal.TextLength>60000) {
+            int end=terminal.Text.IndexOf('\n',terminal.TextLength-30000);
+            terminal.Select(0,end<0 ? terminal.TextLength-30000 : end+1);
+            terminal.SelectedText=string.Empty;
+        }
+        terminal.Select(terminal.TextLength,0);
+        terminal.SelectionColor=Color.FromArgb(110,189,220);
+        terminal.SelectedText=$"{DateTime.Now:HH:mm:ss.fff}    ";
+        terminal.SelectionColor=terminal.ForeColor;
+        terminal.SelectedText=message+"\n";
+        terminal.ScrollToCaret();
+    }
+    Panel EventLog()
+    {
+        var inset=new Panel { Dock=DockStyle.Fill, Padding=new Padding(16,18,12,10), BackColor=PanelColor };
+        inset.Controls.Add(terminal);
+        inset.Resize+=(_,_)=>inset.Invalidate();
+        inset.Paint+=(_,e)=> {
+            if(inset.Width<24 || inset.Height<32) return;
+            using var path=DrawingPaths.Rounded(new RectangleF(1,8,inset.Width-2,inset.Height-9),10);
+            using var fill=new SolidBrush(terminal.BackColor);
+            using var outline=new Pen(Color.FromArgb(55,78,81));
+            e.Graphics.SmoothingMode=System.Drawing.Drawing2D.SmoothingMode.AntiAlias;
+            e.Graphics.FillPath(fill,path);
+            e.Graphics.DrawPath(outline,path);
+        };
+        return Section("EVENT LOG",Cyan,inset);
+    }
     static readonly Color PanelColor=Color.FromArgb(42,42,42);
     static readonly Color Cyan=Color.FromArgb(37,195,232);
     static readonly Color Amber=Color.FromArgb(255,157,32);
@@ -137,7 +169,7 @@ public sealed class MainForm : Form
         destination.Controls.Add(trayB);
         destination.Controls.Add(new Label { Dock=DockStyle.Bottom, Height=35, Text="DESTINATION  /  Empty slots reset when a run starts", ForeColor=Color.FromArgb(110,189,220), TextAlign=ContentAlignment.MiddleCenter });
         layout.Controls.Add(Section("TRAY B  /  TRAY OUT",Amber,destination),2,0);
-        var log=Section("EVENT LOG",Cyan,terminal); layout.Controls.Add(log,0,1); layout.SetColumnSpan(log,3);
+        var log=EventLog(); layout.Controls.Add(log,0,1); layout.SetColumnSpan(log,3);
         p.Controls.Add(layout);
     }
     async Task Start()
