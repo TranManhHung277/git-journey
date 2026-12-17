@@ -9,11 +9,17 @@ public sealed class MainForm : Form
     readonly Machine machine;
     Recipe recipe=new();
     string? loadedName;
-    readonly TabControl tabs=new(){Dock=DockStyle.Fill};
+    readonly Panel pageHost=new(){Dock=DockStyle.Fill};
+    readonly FlowLayoutPanel navigation=new(){Dock=DockStyle.Top,Height=54,Padding=new Padding(12,6,12,6),WrapContents=false,BackColor=Color.FromArgb(26,26,26)};
+    readonly Dictionary<Button,Panel> pages=[];
     readonly Label status=new(){Dock=DockStyle.Top,Height=48,TextAlign=ContentAlignment.MiddleLeft};
     readonly Label modelLabel=new(){AutoSize=true};
     readonly Label positions=new(){AutoSize=true};
-    readonly TextBox terminal=new(){Multiline=true,ReadOnly=true,Dock=DockStyle.Fill,ScrollBars=ScrollBars.Vertical};
+    readonly RichTextBox terminal=new() {
+        ReadOnly=true, Dock=DockStyle.Fill, BorderStyle=BorderStyle.None,
+        ScrollBars=RichTextBoxScrollBars.Vertical, DetectUrls=false,
+        BackColor=Color.FromArgb(30,33,34), ForeColor=Color.WhiteSmoke, AccessibleName="Event log"
+    };
     readonly TextBox alarms=new(){Multiline=true,ReadOnly=true,Dock=DockStyle.Fill,ScrollBars=ScrollBars.Vertical};
     readonly TrayView trayA=new(),trayB=new();
     readonly ListBox models=new(){Width=330,Height=300};
@@ -28,9 +34,10 @@ public sealed class MainForm : Form
     {
         logger=new(data+"/logs"); store=new(data); machine=new(controller,logger);
         Text="TRAY TRANSFER • SIMULATION"; Size=new Size(1450,900); MinimumSize=new Size(1100,720);
-        BackColor=Color.FromArgb(24,31,42); ForeColor=Color.WhiteSmoke; Font=new Font("Segoe UI",10);
-        Controls.Add(tabs); Controls.Add(status);
-        BuildMain(); BuildManual(); BuildSettings(); BuildModels(); BuildLogs(); Apply(recipe);
+        BackColor=Color.FromArgb(31,31,31); ForeColor=Color.WhiteSmoke; Font=new Font("Segoe UI",10);
+        status.BackColor=Color.FromArgb(39,39,39); status.ForeColor=Color.FromArgb(103,205,239); status.Font=new Font("Segoe UI",10,FontStyle.Bold);
+        Controls.Add(pageHost); Controls.Add(navigation); Controls.Add(status);
+        BuildMain(); BuildManual(); BuildSettings(); BuildModels(); BuildLogs(); StyleControls(this); Apply(recipe);
         refresh.Tick+=(_,_)=> { status.Text=$"   SIMULATION   |   {machine.State}   |   Model: {recipe.Name}   |   {DateTime.Now:HH:mm:ss}";
             positions.Text=string.Join("    ",Enum.GetValues<Axis>().Select(a=>$"{a}: {machine.Position(a):0.00} {(a<=Axis.Z?"mm":"°")}"));
             foreach(var c in idleControls) c.Enabled=running is null && !machine.IsBusy && machine.State==MachineState.Idle;
@@ -40,30 +47,130 @@ public sealed class MainForm : Form
         FormClosing+=OnClosing;
     }
     FlowLayoutPanel Flow() => new(){Dock=DockStyle.Fill,AutoScroll=true,Padding=new Padding(12),WrapContents=true};
-    TabPage Page(string title) { var p=new TabPage(title){BackColor=BackColor,ForeColor=ForeColor}; tabs.TabPages.Add(p); return p; }
+    Panel Page(string title)
+    {
+        var page=new Panel { Dock=DockStyle.Fill, BackColor=BackColor, ForeColor=ForeColor, Visible=false };
+        var button=new Button {
+            Text=title, AutoSize=true, MinimumSize=new Size(100,38), Margin=new Padding(3,1,3,1),
+            FlatStyle=FlatStyle.Flat, Font=new Font("Segoe UI",9,FontStyle.Bold),
+            BackColor=Color.FromArgb(38,38,38), ForeColor=Color.Silver, UseVisualStyleBackColor=false
+        };
+        button.FlatAppearance.BorderColor=Color.FromArgb(65,65,65);
+        button.FlatAppearance.MouseOverBackColor=Color.FromArgb(44,75,78);
+        button.Click+=(_,_)=>SelectPage(page);
+        pages.Add(button,page); pageHost.Controls.Add(page); navigation.Controls.Add(button);
+        if(pages.Count==1) SelectPage(page);
+        return page;
+    }
+    void SelectPage(Panel selected)
+    {
+        foreach(var (button,page) in pages) {
+            bool active=page==selected;
+            page.Visible=active;
+            button.BackColor=active?Color.FromArgb(35,90,94):Color.FromArgb(38,38,38);
+            button.ForeColor=active?Color.White:Color.Silver;
+            button.FlatAppearance.BorderColor=active?Color.FromArgb(37,195,232):Color.FromArgb(65,65,65);
+            button.AccessibleDescription=active?"Current page":"Switch to " + button.Text;
+        }
+        selected.BringToFront();
+    }
     Button Button(string title,Func<Task> action,bool idle=true)
     {
-        var b=new Button(){Text=title,AutoSize=true,MinimumSize=new Size(100,40),BackColor=Color.FromArgb(45,65,85),ForeColor=Color.White,FlatStyle=FlatStyle.Flat,Margin=new Padding(6)};
+        var b=new Button(){Text=title,AutoSize=true,MinimumSize=new Size(100,40),BackColor=Color.FromArgb(43,103,106),ForeColor=Color.White,FlatStyle=FlatStyle.Flat,Margin=new Padding(6)};
+        b.FlatAppearance.BorderColor=Color.FromArgb(58,151,162); b.FlatAppearance.MouseOverBackColor=Color.FromArgb(53,125,128);
         b.Click+=async (_,_)=> { b.Enabled=false; await Guard(action); if(!IsDisposed) b.Enabled=true; };
         if(idle) idleControls.Add(b); return b;
     }
+    void StyleControls(Control parent)
+    {
+        foreach(Control control in parent.Controls) {
+            if(control is TextBox or NumericUpDown or ListBox or ComboBox) {
+                control.BackColor=Color.FromArgb(24,24,24); control.ForeColor=Color.WhiteSmoke;
+                if(control is TextBox textBox) textBox.BorderStyle=BorderStyle.FixedSingle;
+                if(control is ListBox listBox) listBox.BorderStyle=BorderStyle.FixedSingle;
+            }
+            if(control is Button button) {
+                void RoundButton() {
+                    if(button.Width<2 || button.Height<2) return;
+                    using var path=new System.Drawing.Drawing2D.GraphicsPath();
+                    int d=8; var r=button.ClientRectangle; r.Width--; r.Height--;
+                    path.AddArc(r.X,r.Y,d,d,180,90); path.AddArc(r.Right-d,r.Y,d,d,270,90);
+                    path.AddArc(r.Right-d,r.Bottom-d,d,d,0,90); path.AddArc(r.X,r.Bottom-d,d,d,90,90); path.CloseFigure();
+                    var old=button.Region; button.Region=new Region(path); old?.Dispose();
+                }
+                button.Resize+=(_,_)=>RoundButton(); RoundButton();
+            }
+            StyleControls(control);
+        }
+    }
     async Task Guard(Func<Task> action)
     { try { await action(); } catch(Exception ex) { logger.Write("UI/COMMAND ERROR",ex); Note("LỖI: "+ex.Message); alarms.AppendText($"{DateTime.Now:O} {ex}\r\n"); MessageBox.Show(this,ex.Message,"Lỗi",MessageBoxButtons.OK,MessageBoxIcon.Error); } }
-    void Note(string message) { if(terminal.TextLength>60000) terminal.Text=terminal.Text[^30000..]; terminal.AppendText($"{DateTime.Now:HH:mm:ss.fff}  {message}\r\n"); }
+    void Note(string message)
+    {
+        if(terminal.TextLength>60000) {
+            int end=terminal.Text.IndexOf('\n',terminal.TextLength-30000);
+            terminal.Select(0,end<0 ? terminal.TextLength-30000 : end+1);
+            terminal.SelectedText=string.Empty;
+        }
+        terminal.Select(terminal.TextLength,0);
+        terminal.SelectionColor=Color.FromArgb(110,189,220);
+        terminal.SelectedText=$"{DateTime.Now:HH:mm:ss.fff}    ";
+        terminal.SelectionColor=terminal.ForeColor;
+        terminal.SelectedText=message+"\n";
+        terminal.ScrollToCaret();
+    }
+    Panel EventLog()
+    {
+        var inset=new Panel { Dock=DockStyle.Fill, Padding=new Padding(16,18,12,10), BackColor=PanelColor };
+        inset.Controls.Add(terminal);
+        inset.Resize+=(_,_)=>inset.Invalidate();
+        inset.Paint+=(_,e)=> {
+            if(inset.Width<24 || inset.Height<32) return;
+            using var path=DrawingPaths.Rounded(new RectangleF(1,8,inset.Width-2,inset.Height-9),10);
+            using var fill=new SolidBrush(terminal.BackColor);
+            using var outline=new Pen(Color.FromArgb(55,78,81));
+            e.Graphics.SmoothingMode=System.Drawing.Drawing2D.SmoothingMode.AntiAlias;
+            e.Graphics.FillPath(fill,path);
+            e.Graphics.DrawPath(outline,path);
+        };
+        return Section("EVENT LOG",Cyan,inset);
+    }
+    static readonly Color PanelColor=Color.FromArgb(42,42,42);
+    static readonly Color Cyan=Color.FromArgb(37,195,232);
+    static readonly Color Amber=Color.FromArgb(255,157,32);
+    Panel Section(string title,Color accent,Control content)
+    {
+        var panel=new Panel { Dock=DockStyle.Fill, BackColor=PanelColor, Padding=new Padding(10), Margin=new Padding(5) };
+        var heading=new Panel { Dock=DockStyle.Top, Height=42, BackColor=Color.FromArgb(32,32,32), Padding=new Padding(10,0,0,0) };
+        heading.Controls.Add(new Label { Text=title, Dock=DockStyle.Fill, TextAlign=ContentAlignment.MiddleLeft, Font=new Font("Segoe UI",11,FontStyle.Bold), ForeColor=Color.WhiteSmoke });
+        heading.Controls.Add(new Panel { Dock=DockStyle.Left, Width=5, BackColor=accent });
+        panel.Controls.Add(content); panel.Controls.Add(heading); return panel;
+    }
     void BuildMain()
     {
-        var p=Page("MAIN"); var layout=new TableLayoutPanel(){Dock=DockStyle.Fill,ColumnCount=2,RowCount=4};
-        layout.ColumnStyles.Add(new(SizeType.Percent,50)); layout.ColumnStyles.Add(new(SizeType.Percent,50));
-        layout.RowStyles.Add(new(SizeType.Absolute,80)); layout.RowStyles.Add(new(SizeType.Percent,65)); layout.RowStyles.Add(new(SizeType.Absolute,40)); layout.RowStyles.Add(new(SizeType.Percent,35));
-        var top=Flow(); top.Controls.Add(modelLabel);
-        top.Controls.Add(Button("▶ START AUTO",Start));
-        var stop=Button("■ STOP",()=>machine.StopAsync(),false); stop.BackColor=Color.Firebrick; top.Controls.Add(stop);
-        top.Controls.Add(Button("RESET lỗi",()=> { if(MessageBox.Show(this,"Đã kiểm tra vị trí và sản phẩm? Reset không tự phục hồi chu trình.","Reset",MessageBoxButtons.YesNo)==DialogResult.Yes) machine.ResetFault(); return Task.CompletedTask; },false));
-        layout.Controls.Add(top,0,0); layout.SetColumnSpan(top,2);
-        layout.Controls.Add(trayA,0,1); layout.Controls.Add(trayB,1,1);
-        layout.Controls.Add(new Label(){Text="TRAY A • Xanh: có sản phẩm • Vàng: đang làm việc",AutoSize=true},0,2);
-        layout.Controls.Add(new Label(){Text="KHAY B • Xám: trống • Chạy mới sẽ reset mô phỏng",AutoSize=true},1,2);
-        layout.Controls.Add(terminal,0,3); layout.SetColumnSpan(terminal,2); p.Controls.Add(layout);
+        var p=Page("MAIN");
+        var layout=new TableLayoutPanel { Dock=DockStyle.Fill, ColumnCount=3, RowCount=2, Padding=new Padding(5) };
+        layout.ColumnStyles.Add(new(SizeType.Percent,36)); layout.ColumnStyles.Add(new(SizeType.Percent,28)); layout.ColumnStyles.Add(new(SizeType.Percent,36));
+        layout.RowStyles.Add(new(SizeType.Percent,72)); layout.RowStyles.Add(new(SizeType.Percent,28));
+        var source=new Panel { Dock=DockStyle.Fill, Padding=new Padding(8) };
+        source.Controls.Add(trayA);
+        source.Controls.Add(new Label { Dock=DockStyle.Bottom, Height=35, Text="SOURCE  /  Green: occupied   •   Amber: active", ForeColor=Color.FromArgb(110,189,220), TextAlign=ContentAlignment.MiddleCenter });
+        layout.Controls.Add(Section("TRAY A  /  SOURCE",Color.FromArgb(255,90,96),source),0,0);
+        var transfer=new TableLayoutPanel { Dock=DockStyle.Fill, ColumnCount=1, RowCount=4, Padding=new Padding(8) };
+        transfer.RowStyles.Add(new(SizeType.Absolute,65)); transfer.RowStyles.Add(new(SizeType.Absolute,55)); transfer.RowStyles.Add(new(SizeType.Absolute,55)); transfer.RowStyles.Add(new(SizeType.Percent,100));
+        modelLabel.Dock=DockStyle.Fill; modelLabel.AutoSize=false; modelLabel.TextAlign=ContentAlignment.MiddleCenter; modelLabel.ForeColor=Amber; modelLabel.Font=new Font("Segoe UI",11,FontStyle.Bold);
+        transfer.Controls.Add(modelLabel,0,0);
+        var start=Button("START AUTO",Start); start.Dock=DockStyle.Fill; transfer.Controls.Add(start,0,1);
+        var stop=Button("STOP",()=>machine.StopAsync(),false); stop.BackColor=Color.FromArgb(145,48,52); stop.FlatAppearance.BorderColor=Color.FromArgb(255,94,98); stop.Dock=DockStyle.Fill; transfer.Controls.Add(stop,0,2);
+        var reset=Button("RESET FAULT",()=> { if(MessageBox.Show(this,"Have you checked the position and products? Reset does not resume the cycle.","Reset",MessageBoxButtons.YesNo)==DialogResult.Yes) machine.ResetFault(); return Task.CompletedTask; },false);
+        reset.Dock=DockStyle.Top; transfer.Controls.Add(reset,0,3);
+        layout.Controls.Add(Section("ROBOT TRANSFER",Cyan,transfer),1,0);
+        var destination=new Panel { Dock=DockStyle.Fill, Padding=new Padding(8) };
+        destination.Controls.Add(trayB);
+        destination.Controls.Add(new Label { Dock=DockStyle.Bottom, Height=35, Text="DESTINATION  /  Empty slots reset when a run starts", ForeColor=Color.FromArgb(110,189,220), TextAlign=ContentAlignment.MiddleCenter });
+        layout.Controls.Add(Section("TRAY B  /  TRAY OUT",Amber,destination),2,0);
+        var log=EventLog(); layout.Controls.Add(log,0,1); layout.SetColumnSpan(log,3);
+        p.Controls.Add(layout);
     }
     async Task Start()
     {
