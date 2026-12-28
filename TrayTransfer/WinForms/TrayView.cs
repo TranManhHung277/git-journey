@@ -17,10 +17,10 @@ public sealed class TrayView : Control
     protected override void OnPaint(PaintEventArgs e)
     {
         base.OnPaint(e); var g=e.Graphics; g.SmoothingMode=SmoothingMode.AntiAlias;
-        g.Clear(Color.FromArgb(32,32,32));
+        g.Clear(Palette.Header);
         float width=Math.Max(1,ClientSize.Width-30), height=Math.Max(1,ClientSize.Height-30);
         var frame=new RectangleF(15,15,width,height);
-        using(var path=Rounded(frame,18)) { using var fill=new SolidBrush(Color.FromArgb(0,83,80)); using var border=new Pen(Color.FromArgb(41,171,190),2); g.FillPath(fill,path); g.DrawPath(border,path); }
+        using(var path=Rounded(frame,18)) { using var fill=new SolidBrush(Color.FromArgb(13,101,100)); using var border=new Pen(Color.FromArgb(41,171,190),2); g.FillPath(fill,path); g.DrawPath(border,path); }
         var inner=RectangleF.Inflate(frame,-10,-10);
         using(var path=Rounded(inner,12)) { using var pen=new Pen(Color.FromArgb(64,145,172)); g.DrawPath(pen,path); }
         float w=Math.Max(1,(inner.Width-12)/Columns), h=Math.Max(1,(inner.Height-12)/Rows);

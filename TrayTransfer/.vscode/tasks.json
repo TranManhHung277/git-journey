@@ -1,0 +1,12 @@
+{
+    "version": "2.0.0",
+    "tasks": [
+        {
+            "label": "Build TrayTransfer",
+            "type": "process",
+            "command": "dotnet",
+            "args": ["build", "${workspaceFolder}/WinForms/WinForms.csproj", "-c", "Debug"],
+            "problemMatcher": "$msCompile"
+        }
+    ]
+}

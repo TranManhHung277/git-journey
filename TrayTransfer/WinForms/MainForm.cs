@@ -1,4 +1,4 @@
-using TrayTransfer.Core;
+﻿using TrayTransfer.Core;
 namespace TrayTransfer.WinForms;
 public sealed class MainForm : Form
 {
@@ -10,22 +10,22 @@ public sealed class MainForm : Form
     Recipe recipe=new();
     string? loadedName;
     readonly Panel pageHost=new(){Dock=DockStyle.Fill};
-    readonly FlowLayoutPanel navigation=new(){Dock=DockStyle.Top,Height=54,Padding=new Padding(12,6,12,6),WrapContents=false,BackColor=Color.FromArgb(26,26,26)};
+    readonly FlowLayoutPanel navigation=new(){Dock=DockStyle.Top,Height=54,Padding=new Padding(12,6,12,6),WrapContents=false,BackColor=Palette.Input};
     readonly Dictionary<Button,Panel> pages=[];
     readonly Label status=new(){Dock=DockStyle.Top,Height=48,TextAlign=ContentAlignment.MiddleLeft};
     readonly Label modelLabel=new(){AutoSize=true};
-    readonly Label positions=new(){AutoSize=true};
+    readonly Dictionary<Axis,Label> positions=[];
     readonly RichTextBox terminal=new() {
         ReadOnly=true, Dock=DockStyle.Fill, BorderStyle=BorderStyle.None,
         ScrollBars=RichTextBoxScrollBars.Vertical, DetectUrls=false,
-        BackColor=Color.FromArgb(30,33,34), ForeColor=Color.WhiteSmoke, AccessibleName="Event log"
+        BackColor=Palette.Input, ForeColor=Color.WhiteSmoke, AccessibleName="Event log"
     };
     readonly TextBox alarms=new(){Multiline=true,ReadOnly=true,Dock=DockStyle.Fill,ScrollBars=ScrollBars.Vertical};
     readonly TrayView trayA=new(),trayB=new();
     readonly ListBox models=new(){Width=330,Height=300};
     readonly TextBox name=new(){Width=220,Text="MODEL-01"};
-    readonly Dictionary<string,NumericUpDown> fields=[];
-    readonly NumericUpDown[,] points=new NumericUpDown[6,6];
+    readonly Dictionary<string,RoundedNumber> fields=[];
+    readonly RoundedNumber[,] points=new RoundedNumber[6,6];
     readonly List<Control> idleControls=[];
     readonly System.Windows.Forms.Timer refresh=new(){Interval=150};
     Task? running;
@@ -34,12 +34,12 @@ public sealed class MainForm : Form
     {
         logger=new(data+"/logs"); store=new(data); machine=new(controller,logger);
         Text="TRAY TRANSFER • SIMULATION"; Size=new Size(1450,900); MinimumSize=new Size(1100,720);
-        BackColor=Color.FromArgb(31,31,31); ForeColor=Color.WhiteSmoke; Font=new Font("Segoe UI",10);
-        status.BackColor=Color.FromArgb(39,39,39); status.ForeColor=Color.FromArgb(103,205,239); status.Font=new Font("Segoe UI",10,FontStyle.Bold);
+        BackColor=Palette.Canvas; ForeColor=Color.WhiteSmoke; Font=new Font("Segoe UI",10);
+        status.BackColor=Palette.Header; status.ForeColor=Color.FromArgb(103,205,239); status.Font=new Font("Segoe UI",10,FontStyle.Bold);
         Controls.Add(pageHost); Controls.Add(navigation); Controls.Add(status);
         BuildMain(); BuildManual(); BuildSettings(); BuildModels(); BuildLogs(); StyleControls(this); Apply(recipe);
         refresh.Tick+=(_,_)=> { status.Text=$"   SIMULATION   |   {machine.State}   |   Model: {recipe.Name}   |   {DateTime.Now:HH:mm:ss}";
-            positions.Text=string.Join("    ",Enum.GetValues<Axis>().Select(a=>$"{a}: {machine.Position(a):0.00} {(a<=Axis.Z?"mm":"°")}"));
+            foreach(var (axis,label) in positions) label.Text=$"{machine.Position(axis):0.00} {(axis<=Axis.Z?"mm":"°")}";
             foreach(var c in idleControls) c.Enabled=running is null && !machine.IsBusy && machine.State==MachineState.Idle;
             if(logger.WriteError is {} error) status.Text+="   |   LOG ERROR: "+error;
         }; refresh.Start();
@@ -53,10 +53,10 @@ public sealed class MainForm : Form
         var button=new Button {
             Text=title, AutoSize=true, MinimumSize=new Size(100,38), Margin=new Padding(3,1,3,1),
             FlatStyle=FlatStyle.Flat, Font=new Font("Segoe UI",9,FontStyle.Bold),
-            BackColor=Color.FromArgb(38,38,38), ForeColor=Color.Silver, UseVisualStyleBackColor=false
+            BackColor=Palette.Panel, ForeColor=Color.Gainsboro, UseVisualStyleBackColor=false
         };
-        button.FlatAppearance.BorderColor=Color.FromArgb(65,65,65);
-        button.FlatAppearance.MouseOverBackColor=Color.FromArgb(44,75,78);
+        button.FlatAppearance.BorderColor=Palette.Border;
+        button.FlatAppearance.MouseOverBackColor=Palette.Hover;
         button.Click+=(_,_)=>SelectPage(page);
         pages.Add(button,page); pageHost.Controls.Add(page); navigation.Controls.Add(button);
         if(pages.Count==1) SelectPage(page);
@@ -67,25 +67,26 @@ public sealed class MainForm : Form
         foreach(var (button,page) in pages) {
             bool active=page==selected;
             page.Visible=active;
-            button.BackColor=active?Color.FromArgb(35,90,94):Color.FromArgb(38,38,38);
-            button.ForeColor=active?Color.White:Color.Silver;
-            button.FlatAppearance.BorderColor=active?Color.FromArgb(37,195,232):Color.FromArgb(65,65,65);
+            button.BackColor=active?Palette.Teal:Palette.Panel;
+            button.ForeColor=active?Color.White:Color.Gainsboro;
+            button.FlatAppearance.BorderColor=active?Palette.Cyan:Palette.Border;
             button.AccessibleDescription=active?"Current page":"Switch to " + button.Text;
         }
         selected.BringToFront();
     }
     Button Button(string title,Func<Task> action,bool idle=true)
     {
-        var b=new Button(){Text=title,AutoSize=true,MinimumSize=new Size(100,40),BackColor=Color.FromArgb(43,103,106),ForeColor=Color.White,FlatStyle=FlatStyle.Flat,Margin=new Padding(6)};
-        b.FlatAppearance.BorderColor=Color.FromArgb(58,151,162); b.FlatAppearance.MouseOverBackColor=Color.FromArgb(53,125,128);
+        var b=new Button(){Text=title,AutoSize=true,MinimumSize=new Size(100,40),BackColor=Palette.Teal,ForeColor=Color.White,FlatStyle=FlatStyle.Flat,Margin=new Padding(6)};
+        b.FlatAppearance.BorderColor=Palette.Border; b.FlatAppearance.MouseOverBackColor=Palette.Hover;
         b.Click+=async (_,_)=> { b.Enabled=false; await Guard(action); if(!IsDisposed) b.Enabled=true; };
         if(idle) idleControls.Add(b); return b;
     }
     void StyleControls(Control parent)
     {
         foreach(Control control in parent.Controls) {
-            if(control is TextBox or NumericUpDown or ListBox or ComboBox) {
-                control.BackColor=Color.FromArgb(24,24,24); control.ForeColor=Color.WhiteSmoke;
+            if(control is RoundedNumber) continue;
+            if(control is TextBox or ListBox) {
+                control.BackColor=Palette.Input; control.ForeColor=Color.WhiteSmoke;
                 if(control is TextBox textBox) textBox.BorderStyle=BorderStyle.FixedSingle;
                 if(control is ListBox listBox) listBox.BorderStyle=BorderStyle.FixedSingle;
             }
@@ -113,7 +114,7 @@ public sealed class MainForm : Form
             terminal.SelectedText=string.Empty;
         }
         terminal.Select(terminal.TextLength,0);
-        terminal.SelectionColor=Color.FromArgb(110,189,220);
+        terminal.SelectionColor=Color.FromArgb(154,215,241);
         terminal.SelectedText=$"{DateTime.Now:HH:mm:ss.fff}    ";
         terminal.SelectionColor=terminal.ForeColor;
         terminal.SelectedText=message+"\n";
@@ -128,20 +129,20 @@ public sealed class MainForm : Form
             if(inset.Width<24 || inset.Height<32) return;
             using var path=DrawingPaths.Rounded(new RectangleF(1,8,inset.Width-2,inset.Height-9),10);
             using var fill=new SolidBrush(terminal.BackColor);
-            using var outline=new Pen(Color.FromArgb(55,78,81));
+            using var outline=new Pen(Palette.Border);
             e.Graphics.SmoothingMode=System.Drawing.Drawing2D.SmoothingMode.AntiAlias;
             e.Graphics.FillPath(fill,path);
             e.Graphics.DrawPath(outline,path);
         };
         return Section("EVENT LOG",Cyan,inset);
     }
-    static readonly Color PanelColor=Color.FromArgb(42,42,42);
-    static readonly Color Cyan=Color.FromArgb(37,195,232);
-    static readonly Color Amber=Color.FromArgb(255,157,32);
+    static readonly Color PanelColor=Palette.Panel;
+    static readonly Color Cyan=Palette.Cyan;
+    static readonly Color Amber=Color.FromArgb(255,185,76);
     Panel Section(string title,Color accent,Control content)
     {
         var panel=new Panel { Dock=DockStyle.Fill, BackColor=PanelColor, Padding=new Padding(10), Margin=new Padding(5) };
-        var heading=new Panel { Dock=DockStyle.Top, Height=42, BackColor=Color.FromArgb(32,32,32), Padding=new Padding(10,0,0,0) };
+        var heading=new Panel { Dock=DockStyle.Top, Height=42, BackColor=Palette.Header, Padding=new Padding(10,0,0,0) };
         heading.Controls.Add(new Label { Text=title, Dock=DockStyle.Fill, TextAlign=ContentAlignment.MiddleLeft, Font=new Font("Segoe UI",11,FontStyle.Bold), ForeColor=Color.WhiteSmoke });
         heading.Controls.Add(new Panel { Dock=DockStyle.Left, Width=5, BackColor=accent });
         panel.Controls.Add(content); panel.Controls.Add(heading); return panel;
@@ -154,7 +155,7 @@ public sealed class MainForm : Form
         layout.RowStyles.Add(new(SizeType.Percent,72)); layout.RowStyles.Add(new(SizeType.Percent,28));
         var source=new Panel { Dock=DockStyle.Fill, Padding=new Padding(8) };
         source.Controls.Add(trayA);
-        source.Controls.Add(new Label { Dock=DockStyle.Bottom, Height=35, Text="SOURCE  /  Green: occupied   •   Amber: active", ForeColor=Color.FromArgb(110,189,220), TextAlign=ContentAlignment.MiddleCenter });
+        source.Controls.Add(new Label { Dock=DockStyle.Bottom, Height=35, Text="SOURCE  /  Green: occupied   •   Amber: active", ForeColor=Color.FromArgb(154,215,241), TextAlign=ContentAlignment.MiddleCenter });
         layout.Controls.Add(Section("TRAY A  /  SOURCE",Color.FromArgb(255,90,96),source),0,0);
         var transfer=new TableLayoutPanel { Dock=DockStyle.Fill, ColumnCount=1, RowCount=4, Padding=new Padding(8) };
         transfer.RowStyles.Add(new(SizeType.Absolute,65)); transfer.RowStyles.Add(new(SizeType.Absolute,55)); transfer.RowStyles.Add(new(SizeType.Absolute,55)); transfer.RowStyles.Add(new(SizeType.Percent,100));
@@ -167,7 +168,7 @@ public sealed class MainForm : Form
         layout.Controls.Add(Section("ROBOT TRANSFER",Cyan,transfer),1,0);
         var destination=new Panel { Dock=DockStyle.Fill, Padding=new Padding(8) };
         destination.Controls.Add(trayB);
-        destination.Controls.Add(new Label { Dock=DockStyle.Bottom, Height=35, Text="DESTINATION  /  Empty slots reset when a run starts", ForeColor=Color.FromArgb(110,189,220), TextAlign=ContentAlignment.MiddleCenter });
+        destination.Controls.Add(new Label { Dock=DockStyle.Bottom, Height=35, Text="DESTINATION  /  Empty slots reset when a run starts", ForeColor=Color.FromArgb(154,215,241), TextAlign=ContentAlignment.MiddleCenter });
         layout.Controls.Add(Section("TRAY B  /  TRAY OUT",Amber,destination),2,0);
         var log=EventLog(); layout.Controls.Add(log,0,1); layout.SetColumnSpan(log,3);
         p.Controls.Add(layout);
@@ -185,47 +186,200 @@ public sealed class MainForm : Form
         try { await running; Note($"Chu trình kết thúc: {machine.State}"); }
         finally { running=null; trayA.Active=trayB.Active=-1; trayA.Invalidate(); trayB.Invalidate(); }
     }
+    static TableLayoutPanel Grid(int rows, params int[] widths)
+    {
+        var grid=new TableLayoutPanel { Dock=DockStyle.Fill, ColumnCount=widths.Length, RowCount=rows };
+        foreach(int width in widths) grid.ColumnStyles.Add(new(SizeType.Percent,width));
+        for(int i=0;i<rows;i++) grid.RowStyles.Add(new(SizeType.Percent,100));
+        return grid;
+    }
+    static Label Caption(string text) => new() {
+        Text=text, Dock=DockStyle.Fill, TextAlign=ContentAlignment.MiddleCenter
+    };
     void BuildManual()
     {
-        var f=Flow(); f.FlowDirection=FlowDirection.TopDown; f.WrapContents=false; Page("MANUAL").Controls.Add(f); f.Controls.Add(positions);
-        var step=new NumericUpDown(){DecimalPlaces=2,Minimum=0.01m,Maximum=100,Value=1,Width=110};
-        f.Controls.Add(new Label(){Text="Jog theo bước: mm cho XYZ, độ cho R1–R3",AutoSize=true}); f.Controls.Add(step); idleControls.Add(step);
+        var page=Page("MANUAL");
+        page.AutoScroll=true;
+        var layout=new TableLayoutPanel {
+            Dock=DockStyle.Fill, Padding=new Padding(5), MinimumSize=new Size(990,510),
+            ColumnCount=2, RowCount=3
+        };
+        layout.ColumnStyles.Add(new(SizeType.Percent,58));
+        layout.ColumnStyles.Add(new(SizeType.Percent,42));
+        layout.RowStyles.Add(new(SizeType.Absolute,130));
+        layout.RowStyles.Add(new(SizeType.Percent,50));
+        layout.RowStyles.Add(new(SizeType.Percent,50));
+        page.Controls.Add(layout);
+
+        Button Command(string title,Func<Task> action)
+        {
+            var button=Button(title,action);
+            button.MinimumSize=Size.Empty;
+            button.AutoSize=false;
+            button.Anchor=AnchorStyles.Left|AnchorStyles.Right;
+            button.Height=40;
+            button.Margin=new Padding(5,2,5,2);
+            return button;
+        }
+
+        var step=new RoundedNumber { DecimalPlaces=2, Minimum=0.01m, Maximum=100, Value=1,
+            Width=150, Anchor=AnchorStyles.None, AccessibleName="Jog step" };
+        idleControls.Add(step);
+        var settings=Grid(1,46,54);
+        settings.Controls.Add(step,0,0);
+        settings.Controls.Add(Caption("X, Y, Z  (mm)   /   R1–R3  (°)"),1,0);
+        layout.Controls.Add(Section("JOG STEP",Cyan,settings),1,0);
+
+        var axes=Grid(7,10,27,21,21,21);
+        axes.RowStyles[0]=new RowStyle(SizeType.Absolute,36);
+        string[] headings=["Axis","Current position","Negative","Positive","Reference"];
+        for(int i=0;i<headings.Length;i++) axes.Controls.Add(Caption(headings[i]),i,0);
         foreach(var axis in Enum.GetValues<Axis>()) {
-            var row=new FlowLayoutPanel(){AutoSize=true}; row.Controls.Add(new Label(){Text=axis.ToString(),Width=50});
-            row.Controls.Add(Button("JOG −",()=>machine.ManualAsync((c,t)=>c.MoveAsync(axis,c.Position(axis)-step.Value,t))));
-            row.Controls.Add(Button("JOG +",()=>machine.ManualAsync((c,t)=>c.MoveAsync(axis,c.Position(axis)+step.Value,t))));
-            row.Controls.Add(Button("HOME",()=>machine.ManualAsync((c,t)=>c.HomeAsync(axis,t)))); f.Controls.Add(row);
+            int row=(int)axis+1;
+            var position=Caption("");
+            position.BackColor=Palette.Input;
+            position.ForeColor=Cyan;
+            position.Margin=new Padding(5,2,5,2);
+            position.Anchor=AnchorStyles.Left|AnchorStyles.Right;
+            position.Dock=DockStyle.None;
+            position.Height=40;
+            positions.Add(axis,position);
+            axes.Controls.Add(Caption(axis.ToString()),0,row);
+            axes.Controls.Add(position,1,row);
+            axes.Controls.Add(Command("JOG −",()=>machine.ManualAsync((c,t)=>c.MoveAsync(axis,c.Position(axis)-step.Value,t))),2,row);
+            axes.Controls.Add(Command("JOG +",()=>machine.ManualAsync((c,t)=>c.MoveAsync(axis,c.Position(axis)+step.Value,t))),3,row);
+            axes.Controls.Add(Command("HOME",()=>machine.ManualAsync((c,t)=>c.HomeAsync(axis,t))),4,row);
         }
-        for(int i=0;i<3;i++) { int picker=i; var row=new FlowLayoutPanel(){AutoSize=true};
-            row.Controls.Add(new Label(){Text=$"Picker {i+1}",Width=80});
-            row.Controls.Add(Button("CYL UP",()=>machine.ManualAsync((c,t)=>c.CylinderAsync(picker,false,t))));
-            row.Controls.Add(Button("CYL DOWN",()=>machine.ManualAsync((c,t)=>c.CylinderAsync(picker,true,t))));
-            row.Controls.Add(Button("VAC ON",()=>machine.ManualAsync((c,t)=>c.VacuumAsync(picker,true,t))));
-            row.Controls.Add(Button("VAC OFF",()=>machine.ManualAsync((c,t)=>c.VacuumAsync(picker,false,t)))); f.Controls.Add(row);
+        var motion=Section("AXIS POSITION  /  JOG",Cyan,axes);
+        layout.Controls.Add(motion,0,0);
+        layout.SetRowSpan(motion,3);
+
+        var cylinders=Grid(3,28,36,36);
+        var vacuum=Grid(3,28,36,36);
+        for(int i=0;i<3;i++) {
+            int picker=i;
+            cylinders.Controls.Add(Caption($"Picker {i+1}"),0,i);
+            cylinders.Controls.Add(Command("CYL UP",()=>machine.ManualAsync((c,t)=>c.CylinderAsync(picker,false,t))),1,i);
+            cylinders.Controls.Add(Command("CYL DOWN",()=>machine.ManualAsync((c,t)=>c.CylinderAsync(picker,true,t))),2,i);
+            vacuum.Controls.Add(Caption($"Picker {i+1}"),0,i);
+            vacuum.Controls.Add(Command("VAC ON",()=>machine.ManualAsync((c,t)=>c.VacuumAsync(picker,true,t))),1,i);
+            vacuum.Controls.Add(Command("VAC OFF",()=>machine.ManualAsync((c,t)=>c.VacuumAsync(picker,false,t))),2,i);
         }
+        layout.Controls.Add(Section("PICKER CYLINDERS",Amber,cylinders),1,1);
+        layout.Controls.Add(Section("PICKER VACUUM",Amber,vacuum),1,2);
     }
-    NumericUpDown Field(FlowLayoutPanel f,string key,string label,decimal value,decimal max=30)
-    { f.Controls.Add(new Label(){Text=label,AutoSize=true,Margin=new Padding(6,12,0,0)}); var n=new NumericUpDown(){Minimum=1,Maximum=max,Value=value,Width=80}; fields[key]=n; f.Controls.Add(n); idleControls.Add(n); return n; }
     void BuildSettings()
     {
-        var p=Page("SETTING"); var root=new FlowLayoutPanel(){Dock=DockStyle.Fill,AutoScroll=true,FlowDirection=FlowDirection.TopDown,WrapContents=false,Padding=new Padding(10)}; p.Controls.Add(root);
-        var dims=new FlowLayoutPanel(){AutoSize=true,MaximumSize=new Size(1300,0)};
-        Field(dims,"ar","A hàng",4); Field(dims,"ac","A cột",6); Field(dims,"br","B hàng",4); Field(dims,"bc","B cột",6); Field(dims,"pickers","Picker",3,3); root.Controls.Add(dims);
-        var pitch=new FlowLayoutPanel(){AutoSize=true};
-        foreach(var k in new[]{"ax","ay","bx","by"}) { var n=Field(pitch,k,"Pitch "+k.ToUpper()+" mm",20,1000); n.DecimalPlaces=2; n.Minimum=0.01m; } root.Controls.Add(pitch);
-        root.Controls.Add(new Label(){AutoSize=true,Text="P1: Z an toàn | P2: gốc lấy A | P3: gốc đặt B | P4–P6: dự phòng. R1–R3 dùng độ."});
-        var table=new TableLayoutPanel(){AutoSize=true,ColumnCount=7,RowCount=7}; table.Controls.Add(new Label(){Text="Trục / điểm",AutoSize=true},0,0);
-        for(int j=0;j<6;j++) table.Controls.Add(new Label(){Text=$"P{j+1}",AutoSize=true},j+1,0);
-        foreach(var a in Enum.GetValues<Axis>()) { int i=(int)a; table.Controls.Add(new Label(){Text=a+ (i<3?" (mm)":" (°)"),AutoSize=true},0,i+1);
-            for(int j=0;j<6;j++) { var n=new NumericUpDown(){Minimum=-10000,Maximum=10000,DecimalPlaces=2,Width=120}; points[i,j]=n; table.Controls.Add(n,j+1,i+1); idleControls.Add(n); }
-        } root.Controls.Add(table);
-        var actions=new FlowLayoutPanel(){AutoSize=true}; var axis=new ComboBox(){DropDownStyle=ComboBoxStyle.DropDownList,Width=70,DataSource=Enum.GetValues<Axis>()}; var point=new NumericUpDown(){Minimum=1,Maximum=6,Width=60};
-        var jog=new NumericUpDown(){Minimum=0.01m,Maximum=100,DecimalPlaces=2,Value=1,Width=80}; actions.Controls.Add(axis); actions.Controls.Add(point); actions.Controls.Add(jog);
-        actions.Controls.Add(Button("JOG −",()=>machine.ManualAsync((c,t)=>c.MoveAsync((Axis)axis.SelectedItem!,c.Position((Axis)axis.SelectedItem!)-jog.Value,t))));
-        actions.Controls.Add(Button("JOG +",()=>machine.ManualAsync((c,t)=>c.MoveAsync((Axis)axis.SelectedItem!,c.Position((Axis)axis.SelectedItem!)+jog.Value,t))));
-        actions.Controls.Add(Button("TEACH",()=> { points[(int)(Axis)axis.SelectedItem!,(int)point.Value-1].Value=machine.Position((Axis)axis.SelectedItem!); return Task.CompletedTask; }));
-        actions.Controls.Add(Button("GO TO",async ()=> { if(MessageBox.Show(this,"Di chuyển trục tới điểm đã chọn?","Go to",MessageBoxButtons.YesNo)==DialogResult.Yes) await machine.ManualAsync((c,t)=>c.MoveAsync((Axis)axis.SelectedItem!,points[(int)(Axis)axis.SelectedItem!,(int)point.Value-1].Value,t)); }));
-        actions.Controls.Add(Button("Áp dụng",()=> { Apply(ReadEditor()); Note("Đã áp dụng thông số; chưa lưu model."); return Task.CompletedTask; })); root.Controls.Add(actions);
+        var page=Page("SETTING");
+        page.AutoScroll=true;
+        var layout=new TableLayoutPanel {
+            Dock=DockStyle.Fill, Padding=new Padding(5), MinimumSize=new Size(1040,670),
+            ColumnCount=2, RowCount=3
+        };
+        layout.ColumnStyles.Add(new(SizeType.Percent,80));
+        layout.ColumnStyles.Add(new(SizeType.Percent,20));
+        layout.RowStyles.Add(new(SizeType.Absolute,166));
+        layout.RowStyles.Add(new(SizeType.Percent,100));
+        layout.RowStyles.Add(new(SizeType.Absolute,130));
+        page.Controls.Add(layout);
+
+        RoundedNumber Field(string key,decimal value,decimal max,bool pitch=false)
+        {
+            var input=new RoundedNumber {
+                Minimum=pitch?0.01m:1, Maximum=max, Value=value, DecimalPlaces=pitch?2:0,
+                Anchor=AnchorStyles.Left|AnchorStyles.Right
+            };
+            fields.Add(key,input);
+            idleControls.Add(input);
+            return input;
+        }
+
+        page.AutoScrollMinSize=layout.MinimumSize;
+        var trays=Grid(2,8,7,11,11,11,9,17,9,17);
+        void AddTray(int row,string key,string title)
+        {
+            var label=Caption(title);
+            label.ForeColor=Cyan;
+            trays.Controls.Add(label,0,row);
+            void AddField(int column,string name,RoundedNumber input)
+            {
+                input.AccessibleName=title+" "+name;
+                trays.Controls.Add(Caption(name),column,row);
+                trays.Controls.Add(input,column+1,row);
+            }
+            AddField(1,"Rows",Field(key+"r",4,30));
+            AddField(3,"Columns",Field(key+"c",6,30));
+            AddField(5,"Pitch X",Field(key+"x",20,1000,true));
+            AddField(7,"Pitch Y",Field(key+"y",20,1000,true));
+        }
+        AddTray(0,"a","Tray A");
+        AddTray(1,"b","Tray B");
+        layout.Controls.Add(Section("TRAY DIMENSIONS  /  PITCH (mm)",Cyan,trays),0,0);
+        var pickers=Grid(2,100);
+        pickers.Controls.Add(Caption("Active pickers"),0,0);
+        var count=Field("pickers",3,3);
+        count.AccessibleName="Active pickers";
+        pickers.Controls.Add(count,0,1);
+        layout.Controls.Add(Section("PICKERS",Amber,pickers),1,0);
+
+        var table=Grid(7,10,15,15,15,15,15,15);
+        table.RowStyles[0]=new RowStyle(SizeType.Absolute,32);
+        string[] headers=["Axis","P1 · Safe Z","P2 · Pick A","P3 · Place B","P4 · Spare","P5 · Spare","P6 · Spare"];
+        for(int j=0;j<headers.Length;j++) table.Controls.Add(Caption(headers[j]),j,0);
+        foreach(var a in Enum.GetValues<Axis>()) {
+            int i=(int)a;
+            var label=Caption(a+(a<=Axis.Z?" (mm)":" (°)"));
+            label.ForeColor=Cyan;
+            table.Controls.Add(label,0,i+1);
+            for(int j=0;j<6;j++) {
+                var input=new RoundedNumber {
+                    Minimum=-10000, Maximum=10000, DecimalPlaces=2,
+                    Anchor=AnchorStyles.Left|AnchorStyles.Right, AccessibleName=$"{a} P{j+1}"
+                };
+                points[i,j]=input;
+                table.Controls.Add(input,j+1,i+1);
+                idleControls.Add(input);
+            }
+        }
+        var coordinates=Section("POINT COORDINATES",Cyan,table);
+        layout.Controls.Add(coordinates,0,1);
+        layout.SetColumnSpan(coordinates,2);
+
+        var actions=Grid(1,5,7,6,10,9,13,10,10,10,10,10);
+        var axis=new AxisSelector();
+        var point=new RoundedNumber { Minimum=1, Maximum=6, Anchor=AnchorStyles.Left|AnchorStyles.Right, AccessibleName="Point" };
+        var jog=new RoundedNumber { Minimum=0.01m, Maximum=100, DecimalPlaces=2, Value=1,
+            Anchor=AnchorStyles.Left|AnchorStyles.Right, AccessibleName="Jog step" };
+        actions.Controls.AddRange([Caption("Axis"),axis,Caption("Point"),point,Caption("Jog step"),jog]);
+        RoundedNumber SelectedPoint() => points[(int)axis.SelectedAxis,(int)point.Value-1];
+        void AddCommand(string title,Func<Task> action)
+        {
+            var button=Button(title,action);
+            button.AutoSize=false;
+            button.MinimumSize=Size.Empty;
+            button.Height=40;
+            button.Anchor=AnchorStyles.Left|AnchorStyles.Right;
+            button.Margin=new Padding(4);
+            actions.Controls.Add(button);
+        }
+        AddCommand("JOG −",()=>machine.ManualAsync((c,t)=>c.MoveAsync(axis.SelectedAxis,c.Position(axis.SelectedAxis)-jog.Value,t)));
+        AddCommand("JOG +",()=>machine.ManualAsync((c,t)=>c.MoveAsync(axis.SelectedAxis,c.Position(axis.SelectedAxis)+jog.Value,t)));
+        AddCommand("TEACH",()=> {
+            SelectedPoint().Value=machine.Position(axis.SelectedAxis);
+            return Task.CompletedTask;
+        });
+        AddCommand("GO TO",async ()=> {
+            if(MessageBox.Show(this,"Di chuyển trục tới điểm đã chọn?","Go to",MessageBoxButtons.YesNo)==DialogResult.Yes)
+                await machine.ManualAsync((c,t)=>c.MoveAsync(axis.SelectedAxis,SelectedPoint().Value,t));
+        });
+        AddCommand("APPLY",()=> {
+            Apply(ReadEditor());
+            Note("Đã áp dụng thông số; chưa lưu model.");
+            return Task.CompletedTask;
+        });
+        var teaching=Section("JOG  /  TEACH POINT",Amber,actions);
+        layout.Controls.Add(teaching,0,2);
+        layout.SetColumnSpan(teaching,2);
     }
     Recipe ReadEditor()
     {
