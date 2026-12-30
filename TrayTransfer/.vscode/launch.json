@@ -1,0 +1,13 @@
+{
+    "version": "0.2.0",
+    "configurations": [
+        {
+            "name": "TrayTransfer (WinForms)",
+            "type": "coreclr",
+            "request": "launch",
+            "preLaunchTask": "Build TrayTransfer",
+            "program": "${workspaceFolder}/WinForms/bin/Debug/net8.0-windows/WinForms.dll",
+            "cwd": "${workspaceFolder}/WinForms"
+        }
+    ]
+}

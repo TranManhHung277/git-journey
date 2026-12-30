@@ -41,16 +41,35 @@ public sealed class ModelStore(string directory)
     }
     public async Task<List<Recipe>> ListAsync(CancellationToken ct = default)
     { await gate.WaitAsync(ct); try { return await Read(ct); } finally { gate.Release(); } }
+    public Task CopyAsync(string sourceName, string destinationName, CancellationToken ct = default)
+    {
+        return UpdateAsync(models => {
+            var source = models.Find(x => StringComparer.OrdinalIgnoreCase.Equals(x.Name, sourceName));
+            var destination = models.FindIndex(x => StringComparer.OrdinalIgnoreCase.Equals(x.Name, destinationName));
+            if (source is null || destination < 0) throw new InvalidOperationException("Model không tồn tại.");
+            if (source == models[destination]) throw new InvalidOperationException("Hãy chọn hai model khác nhau.");
+            var copy = source.Copy();
+            copy.Name = models[destination].Name;
+            models[destination] = copy;
+        }, ct);
+    }
     public async Task SaveAsync(Recipe recipe, string? originalName = null, CancellationToken ct = default)
     {
-        recipe.Validate(); var copy = recipe.Copy(); await gate.WaitAsync(ct);
-        string? temp = null;
-        try {
-            var models = await Read(ct);
+        recipe.Validate(); var copy = recipe.Copy();
+        await UpdateAsync(models => {
             var index = originalName is null ? -1 : models.FindIndex(x => string.Equals(x.Name, originalName, StringComparison.OrdinalIgnoreCase));
             if (models.Where((_,i) => i != index).Any(x => string.Equals(x.Name,copy.Name,StringComparison.OrdinalIgnoreCase))) throw new InvalidOperationException("Tên model đã tồn tại.");
             if (index >= 0) models[index] = copy;
             else { if (models.Count >= 10) throw new InvalidOperationException("Đã đủ 10 model."); models.Add(copy); }
+        }, ct);
+    }
+    async Task UpdateAsync(Action<List<Recipe>> update, CancellationToken ct)
+    {
+        await gate.WaitAsync(ct);
+        string? temp = null;
+        try {
+            var models = await Read(ct);
+            update(models);
             Directory.CreateDirectory(directory); temp = Path.Combine(directory, Guid.NewGuid()+".tmp");
             await File.WriteAllTextAsync(temp, JsonSerializer.Serialize(models,new JsonSerializerOptions { WriteIndented=true }),ct);
             File.Move(temp,FileName,true);

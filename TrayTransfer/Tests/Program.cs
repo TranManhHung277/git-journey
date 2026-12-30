@@ -14,6 +14,13 @@ try {
     Check((await store.ListAsync()).Single().Name=="Renamed","Rename existing model");
     for(int i=0;i<9;i++) await store.SaveAsync(new Recipe { Name="M"+i });
     await Throws(()=>store.SaveAsync(new Recipe {Name="Eleventh"}),"10-model limit");
+    await store.CopyAsync("Renamed","m0");
+    var afterCopy=await store.ListAsync();
+    Check(afterCopy.Count==10 && afterCopy.Single(x=>x.Name=="M0").Points[Axis.X][1]==12.34m &&
+          afterCopy.Single(x=>x.Name=="Renamed").Points[Axis.X][1]==12.34m,"Copy preserves names and source at capacity");
+    await Throws(()=>store.CopyAsync("M0","m0"),"Self-copy rejected");
+    await Throws(()=>store.CopyAsync("missing","M0"),"Missing source rejected");
+    await Throws(()=>store.CopyAsync("M0","missing"),"Missing destination rejected");
     var bad=new Recipe { ARows=0 }; await Throws(()=>store.SaveAsync(bad),"Invalid tray dimensions");
     var copy=r.Copy(); copy.Points[Axis.X][1]=99; Check(r.Points[Axis.X][1]==12.34m,"Recipe snapshot independent");
     await using(var log=new FileLogger(dir+"/logs")) {
