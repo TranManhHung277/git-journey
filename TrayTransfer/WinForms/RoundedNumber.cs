@@ -1,6 +1,4 @@
-﻿using System.Drawing.Drawing2D;
-
-namespace TrayTransfer.WinForms;
+﻿namespace TrayTransfer.WinForms;
 
 internal sealed class RoundedNumber : UserControl
 {
@@ -56,12 +54,6 @@ internal sealed class RoundedNumber : UserControl
     protected override void OnPaint(PaintEventArgs e)
     {
         base.OnPaint(e);
-        if(Width<3 || Height<3) return;
-        e.Graphics.SmoothingMode=SmoothingMode.AntiAlias;
-        using var path=DrawingPaths.Rounded(new RectangleF(1,1,Width-2,Height-2),8);
-        using var fill=new SolidBrush(editor.BackColor);
-        using var border=new Pen(ContainsFocus?Palette.Cyan:Palette.Border);
-        e.Graphics.FillPath(fill,path);
-        e.Graphics.DrawPath(border,path);
+        DrawingPaths.DrawInput(e.Graphics,ClientSize,ContainsFocus);
     }
 }

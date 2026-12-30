@@ -22,8 +22,9 @@ public sealed class MainForm : Form
     };
     readonly TextBox alarms=new(){Multiline=true,ReadOnly=true,Dock=DockStyle.Fill,ScrollBars=ScrollBars.Vertical};
     readonly TrayView trayA=new(),trayB=new();
-    readonly ListBox models=new(){Width=330,Height=300};
-    readonly TextBox name=new(){Width=220,Text="MODEL-01"};
+    readonly ListBox models=ModelList("Danh sách model"), sourceModels=ModelList("Model A"), targetModels=ModelList("Model B");
+    readonly Label copyHint=new(){Dock=DockStyle.Fill,TextAlign=ContentAlignment.MiddleLeft};
+    readonly TextBox name=new(){BorderStyle=BorderStyle.None,Text="MODEL-01"};
     readonly Dictionary<string,RoundedNumber> fields=[];
     readonly RoundedNumber[,] points=new RoundedNumber[6,6];
     readonly List<Control> idleControls=[];
@@ -46,7 +47,6 @@ public sealed class MainForm : Form
         Shown+=async (_,_)=>await Guard(RefreshModels);
         FormClosing+=OnClosing;
     }
-    FlowLayoutPanel Flow() => new(){Dock=DockStyle.Fill,AutoScroll=true,Padding=new Padding(12),WrapContents=true};
     Panel Page(string title)
     {
         var page=new Panel { Dock=DockStyle.Fill, BackColor=BackColor, ForeColor=ForeColor, Visible=false };
@@ -74,10 +74,15 @@ public sealed class MainForm : Form
         }
         selected.BringToFront();
     }
-    Button Button(string title,Func<Task> action,bool idle=true)
+    static Button StyledButton(string title)
     {
         var b=new Button(){Text=title,AutoSize=true,MinimumSize=new Size(100,40),BackColor=Palette.Teal,ForeColor=Color.White,FlatStyle=FlatStyle.Flat,Margin=new Padding(6)};
         b.FlatAppearance.BorderColor=Palette.Border; b.FlatAppearance.MouseOverBackColor=Palette.Hover;
+        return b;
+    }
+    Button Button(string title,Func<Task> action,bool idle=true)
+    {
+        var b=StyledButton(title);
         b.Click+=async (_,_)=> { b.Enabled=false; await Guard(action); if(!IsDisposed) b.Enabled=true; };
         if(idle) idleControls.Add(b); return b;
     }
@@ -87,8 +92,7 @@ public sealed class MainForm : Form
             if(control is RoundedNumber) continue;
             if(control is TextBox or ListBox) {
                 control.BackColor=Palette.Input; control.ForeColor=Color.WhiteSmoke;
-                if(control is TextBox textBox) textBox.BorderStyle=BorderStyle.FixedSingle;
-                if(control is ListBox listBox) listBox.BorderStyle=BorderStyle.FixedSingle;
+                if(control is TextBox { BorderStyle: BorderStyle.Fixed3D } textBox) textBox.BorderStyle=BorderStyle.FixedSingle;
             }
             if(control is Button button) {
                 void RoundButton() {
@@ -396,16 +400,153 @@ public sealed class MainForm : Form
         trayA.Occupied.Clear(); trayB.Occupied.Clear(); for(int i=0;i<r.ARows*r.ACols;i++) trayA.Occupied.Add(i);
         trayA.Active=trayB.Active=-1; trayA.Invalidate(); trayB.Invalidate();
     }
+    static ListBox ModelList(string label) => new() {
+        AccessibleName=label, BorderStyle=BorderStyle.None, IntegralHeight=false, HorizontalScrollbar=true
+    };
+
     void BuildModels()
     {
-        var f=Flow(); f.FlowDirection=FlowDirection.TopDown; f.WrapContents=false; Page("MODEL").Controls.Add(f);
-        f.Controls.Add(new Label(){Text="Tối đa 10 model • Dữ liệu JSON trong LocalAppData",AutoSize=true}); f.Controls.Add(models); f.Controls.Add(name); idleControls.Add(name); idleControls.Add(models);
-        f.Controls.Add(Button("SAVE MODEL",async ()=> { var r=ReadEditor(); await store.SaveAsync(r,loadedName); loadedName=r.Name; Apply(r); await RefreshModels(); Note("Đã lưu model "+r.Name); }));
-        f.Controls.Add(Button("LOAD MODEL",async ()=> { if(models.SelectedItem is not string selected) throw new InvalidOperationException("Hãy chọn model."); var list=await store.ListAsync(); var r=list.Single(x=>x.Name==selected); Apply(r); loadedName=r.Name; Note("Đã load model "+r.Name); }));
-        f.Controls.Add(Button("MODEL MỚI",()=> { loadedName=null; Apply(new Recipe(){Name="MODEL-NEW"}); return Task.CompletedTask; }));
-        f.Controls.Add(new Label(){Text="Sửa tên rồi Save để đổi tên model đã load. Model mới không ghi đè tên trùng.",AutoSize=true});
+        var layout=new TableLayoutPanel { Dock=DockStyle.Fill, Padding=new Padding(5), ColumnCount=2, RowCount=1 };
+        layout.ColumnStyles.Add(new(SizeType.Percent,50));
+        layout.ColumnStyles.Add(new(SizeType.Percent,50));
+        layout.RowStyles.Add(new(SizeType.Percent,100));
+        Page("MODEL").Controls.Add(layout);
+
+        TableLayoutPanel Group(int columns)
+        {
+            var grid=new TableLayoutPanel { Dock=DockStyle.Fill, ColumnCount=columns, RowCount=6, Padding=new Padding(4) };
+            for(int i=0;i<columns;i++) grid.ColumnStyles.Add(new(SizeType.Percent,100f/columns));
+            grid.RowStyles.Add(new(SizeType.Absolute,40));
+            grid.RowStyles.Add(new(SizeType.Percent,100));
+            foreach(int height in new[]{34,44,56,54}) grid.RowStyles.Add(new(SizeType.Absolute,height));
+            return grid;
+        }
+        Label Caption(string text) => new() { Text=text, Dock=DockStyle.Fill, TextAlign=ContentAlignment.MiddleLeft };
+        RoundedInput Field(Control editor) => new(editor,220,38) { Dock=DockStyle.Fill };
+        Button ActionButton(string title,Func<Task> action)
+        {
+            var button=Button(title,action);
+            button.AutoSize=false;
+            button.Size=new Size(136,42);
+            button.Margin=new Padding(3);
+            button.Anchor=AnchorStyles.None;
+            return button;
+        }
+
+        var edit=Group(3);
+        layout.Controls.Add(Section("QUẢN LÝ MODEL",Cyan,edit),0,0);
+        void EditRow(Control control,int row)
+        {
+            edit.Controls.Add(control,0,row);
+            edit.SetColumnSpan(control,3);
+        }
+        EditRow(Caption("Danh sách model đã lưu (tối đa 10)"),0);
+        EditRow(Field(models),1);
+        name.AccessibleName="Tên model";
+        EditRow(Caption("Tên model"),2);
+        EditRow(Field(name),3);
+        EditRow(Caption("Sửa tên rồi Save để đổi tên model đã load. Model mới không ghi đè tên trùng."),4);
+        edit.Controls.Add(ActionButton("LOAD MODEL",async ()=> {
+            if(models.SelectedItem is not string selected) throw new InvalidOperationException("Hãy chọn model.");
+            var list=await store.ListAsync();
+            var r=list.Single(x=>x.Name==selected);
+            Apply(r); loadedName=r.Name; Note("Đã load model "+r.Name);
+        }),0,5);
+        edit.Controls.Add(ActionButton("MODEL MỚI",()=> {
+            loadedName=null; Apply(new Recipe(){Name="MODEL-NEW"}); return Task.CompletedTask;
+        }),1,5);
+        edit.Controls.Add(ActionButton("SAVE MODEL",async ()=> {
+            var r=ReadEditor();
+            await store.SaveAsync(r,loadedName);
+            loadedName=r.Name; Apply(r); await RefreshModels(); Note("Đã lưu model "+r.Name);
+        }),2,5);
+
+        var copy=Group(2);
+        layout.Controls.Add(Section("SAO CHÉP MODEL",Amber,copy),1,0);
+        copy.Controls.Add(Caption("Model A (nguồn)"),0,0);
+        copy.Controls.Add(Caption("Model B (đích)"),1,0);
+        copy.Controls.Add(Field(sourceModels),0,1);
+        copy.Controls.Add(Field(targetModels),1,1);
+        var warning=Caption("Dữ liệu đã lưu của Model A sẽ ghi đè dữ liệu của Model B. Tên Model B được giữ nguyên.");
+        copy.Controls.Add(warning,0,2);
+        copy.SetColumnSpan(warning,2);
+        copy.SetRowSpan(warning,2);
+        copy.Controls.Add(copyHint,0,4);
+        copy.SetColumnSpan(copyHint,2);
+        var copyButton=ActionButton("COPY MODEL",CopyModel);
+        copy.Controls.Add(copyButton,0,5);
+        copy.SetColumnSpan(copyButton,2);
+        idleControls.AddRange([name,models,sourceModels,targetModels]);
+        sourceModels.SelectedIndexChanged+=(_,_)=>UpdateCopyHint();
+        targetModels.SelectedIndexChanged+=(_,_)=>UpdateCopyHint();
     }
-    async Task RefreshModels() { var list=await store.ListAsync(); models.Items.Clear(); foreach(var r in list) models.Items.Add(r.Name); }
+
+    void UpdateCopyHint()
+    {
+        copyHint.Text=models.Items.Count<2 ? "Cần ít nhất hai model đã lưu để sao chép." :
+            sourceModels.SelectedItem is string a && targetModels.SelectedItem is string b && a!=b ?
+            $"{a} → {b}" :
+            "Chọn hai model khác nhau để sao chép.";
+    }
+
+    DialogResult ShowCopyDialog(string message,bool confirm)
+    {
+        using var dialog=new Form {
+            Text="Copy Model", FormBorderStyle=FormBorderStyle.None, StartPosition=FormStartPosition.CenterParent,
+            ShowInTaskbar=false, Font=Font, ForeColor=ForeColor, BackColor=Palette.Border, Padding=new Padding(1)
+        };
+        var body=new Panel { Dock=DockStyle.Fill, Padding=new Padding(12,16,12,0) };
+        var prompt=new Label { Text=message, UseMnemonic=false, Dock=DockStyle.Fill, TextAlign=ContentAlignment.MiddleLeft };
+        var actions=new FlowLayoutPanel {
+            Dock=DockStyle.Bottom, AutoSize=true, FlowDirection=FlowDirection.RightToLeft,
+            WrapContents=false, Padding=new Padding(0,12,0,0)
+        };
+        var dismiss=StyledButton(confirm?"NO":"OK");
+        dismiss.DialogResult=confirm?DialogResult.No:DialogResult.OK;
+        actions.Controls.Add(dismiss);
+        if(confirm) {
+            var yes=StyledButton("YES");
+            yes.DialogResult=DialogResult.Yes;
+            yes.BackColor=Palette.Input;
+            actions.Controls.Add(yes);
+        }
+        body.Controls.Add(prompt);
+        body.Controls.Add(actions);
+        dialog.Controls.Add(Section("COPY MODEL",confirm?Amber:Cyan,body));
+        dialog.AcceptButton=dialog.CancelButton=dismiss;
+        dialog.ActiveControl=dismiss;
+        StyleControls(dialog);
+        dialog.ClientSize=new Size(540,240);
+        var required=prompt.GetPreferredSize(new Size(prompt.Width,0));
+        dialog.Height+=required.Height-prompt.Height+16;
+        return dialog.ShowDialog(this);
+    }
+
+    async Task CopyModel()
+    {
+        if(sourceModels.SelectedItem is not string source || targetModels.SelectedItem is not string target || source==target) {
+            ShowCopyDialog(copyHint.Text,confirm:false);
+            return;
+        }
+        var result=ShowCopyDialog("Are you sure you want to copy data from Model A to Model B?"+
+            $"\n\nModel A: {source}\nModel B: {target}",confirm:true);
+        if(result!=DialogResult.Yes) return;
+        await store.CopyAsync(source,target);
+        copyHint.Text=$"Đã sao chép {source} sang {target}. Load lại model đích để áp dụng.";
+        Note(copyHint.Text);
+    }
+
+    async Task RefreshModels()
+    {
+        var names=(await store.ListAsync()).Select(r=>r.Name).ToArray();
+        foreach(var list in new[]{models,sourceModels,targetModels}) {
+            var selected=list.SelectedItem;
+            list.Items.Clear();
+            list.Items.AddRange(names);
+            list.SelectedItem=selected;
+        }
+        UpdateCopyHint();
+    }
     void BuildLogs()
     {
         var p=Page("ALARM / LOG"); p.Controls.Add(alarms); p.Controls.Add(new Label(){Dock=DockStyle.Top,Height=55,Text="Nhật ký lỗi và sự kiện: "+data+"\\logs\r\nSTOP trên HMI là dừng phần mềm mô phỏng. Máy thật phải có E-stop và liên động phần cứng."});
